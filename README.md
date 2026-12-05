@@ -25,7 +25,7 @@ Open a small PR against an issue (`Closes #N`). See [docs/SETUP.md](docs/SETUP.m
 
 | Workflow | Purpose |
 | :--- | :--- |
-| `agentic-outer-loop-eval.yml` | Size → CI/coverage/gitleaks → Decision-1 critic → Langfuse span |
+| `agentic-outer-loop-eval.yml` | Size → CI/coverage/gitleaks → Decision-1 via **company agent API** (no gateway secrets here) → Langfuse span |
 | `codeql.yml` | `Analyze (csharp)` |
 | `outer-loop-merge-telemetry.yml` | Lifecycle span on PR close/merge |
 | `ci-code-review.yml` | Calls ProCodeReview HTTP API (student: `enable_critic: false`) |

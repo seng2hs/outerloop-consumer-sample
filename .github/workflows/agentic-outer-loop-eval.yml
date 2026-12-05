@@ -132,126 +132,93 @@ jobs:
           fi
           git diff "origin/${{ github.base_ref }}...HEAD" -- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json' > pr.diff
 
-      - name: Run Hybrid Critic Eval (Microsoft-Decision-1 -> Foundry model on Failure)
+      - name: Run Hybrid Critic Eval via ProCodeReview agent (no gateway secrets here)
         id: critic
         env:
-          AZURE_FOUNDRY_ENDPOINT: ${{ secrets.AZURE_FOUNDRY_ENDPOINT }}
-          AZURE_FOUNDRY_KEY: ${{ secrets.AZURE_FOUNDRY_KEY }}
-          # Chat model on the same Foundry/Pronative gateway used for remediation notes (not Decision-1).
-          FOUNDRY_REMEDIATION_MODEL: ${{ vars.FOUNDRY_REMEDIATION_MODEL || 'gpt-5.4-mini' }}
+          # Company-hosted agent holds Foundry/gateway keys. Consumers only need this URL.
+          PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
           python3 - << 'EOF'
-          import json, os, subprocess, urllib.request, urllib.error
+          import json, os, subprocess, urllib.error, urllib.request
 
-          endpoint = (os.environ.get("AZURE_FOUNDRY_ENDPOINT") or "").strip()
-          foundry_key = (os.environ.get("AZURE_FOUNDRY_KEY") or "").strip()
-          if not endpoint or not foundry_key:
-              print("::warning::AZURE_FOUNDRY_ENDPOINT/KEY not configured; skipping Decision-1 critic (outputs SKIPPED).")
-              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                  out.write("verdict=SKIPPED\n")
-                  out.write("spec_score=0\n")
-              skip_body = (
-                  "## Automated Outer-Loop Critic Eval\n"
-                  "**Overall Verdict:** `SKIPPED`\n\n"
-                  "Azure Foundry secrets are not configured on this repository yet. "
-                  "Deterministic gates still apply; Decision-1 / Foundry remediation will run once "
-                  "`AZURE_FOUNDRY_ENDPOINT` and `AZURE_FOUNDRY_KEY` are set.\n"
-              )
-              with open("critic_comment.md", "w", encoding="utf-8") as cf:
-                  cf.write(skip_body)
-              subprocess.check_call([
-                  "gh", "pr", "comment", os.environ["PR_NUMBER"],
-                  "--repo", os.environ["REPO"],
-                  "--body-file", "critic_comment.md"
-              ])
-              raise SystemExit(0)
+          base = (os.environ.get("PRONATIVE_REVIEW_URL") or "").strip().rstrip("/")
+          token = (os.environ.get("GH_TOKEN") or "").strip()
+          url = f"{base}/api/outer-loop/critic-eval"
 
           with open("issue_spec.json") as f:
               spec = json.load(f)
           with open("pr.diff") as f:
               diff = f.read()[:30000]
 
-          checks = {
-              "spec_compliant": "Does the PR diff satisfy all acceptance criteria in the Issue Spec?",
-              "scope_contained": "Are changes strictly limited to relevant files without unrequested dependencies?",
-              "tests_intact": "Are all existing unit test assertions preserved without weakening or skipping?",
-              "security_clean": "Is the diff free of hardcoded secrets, unsafe shell calls, or unvalidated inputs?"
+          payload = {
+              "issue_title": spec.get("title") or "",
+              "issue_body": spec.get("body") or "",
+              "diff": diff,
+              "repository": os.environ.get("REPO"),
+              "pull_request_number": int(os.environ["PR_NUMBER"]),
           }
 
-          results = {}
-          endpoint = endpoint.rstrip("/")
-          chat_url = f"{endpoint}/models/chat/completions?api-version=2024-05-01-preview"
-          headers = {"api-key": foundry_key, "content-type": "application/json"}
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+              },
+              method="POST",
+          )
 
-          def foundry_chat(model: str, content: str, timeout: int = 60) -> str:
-              payload = {
-                  "model": model,
-                  "messages": [{"role": "user", "content": content}],
-              }
-              req = urllib.request.Request(
-                  chat_url,
-                  data=json.dumps(payload).encode(),
-                  headers=headers,
-              )
-              with urllib.request.urlopen(req, timeout=timeout) as resp:
+          try:
+              with urllib.request.urlopen(req, timeout=180) as resp:
                   data = json.loads(resp.read().decode())
-              return data["choices"][0]["message"]["content"].strip()
+          except urllib.error.HTTPError as e:
+              body = e.read().decode(errors="replace")
+              print(f"::warning::Outer Loop critic API HTTP {e.code}: {body[:500]}")
+              # Agent not deployed / unreachable — do not block the PR with a company infra issue.
+              data = {
+                  "verdict": "SKIPPED",
+                  "spec_score": 0,
+                  "comment_markdown": (
+                      "## Automated Outer-Loop Critic Eval\n"
+                      "**Overall Verdict:** `SKIPPED`\n\n"
+                      f"Could not reach Outer Loop critic at `{url}` (HTTP {e.code}). "
+                      "Deterministic gates still apply; Decision-1 runs on the company agent once it is up.\n"
+                  ),
+              }
+          except Exception as e:
+              print(f"::warning::Outer Loop critic API error: {e}")
+              data = {
+                  "verdict": "SKIPPED",
+                  "spec_score": 0,
+                  "comment_markdown": (
+                      "## Automated Outer-Loop Critic Eval\n"
+                      "**Overall Verdict:** `SKIPPED`\n\n"
+                      f"Outer Loop critic call failed: `{e}`.\n"
+                  ),
+              }
 
-          for key, question in checks.items():
-              results[key] = foundry_chat(
-                  "Microsoft-Decision-1",
-                  f"Issue: {spec.get('title')}\n{spec.get('body')}\n\nDiff:\n{diff}\n\nQuestion: {question}\nOptions: Yes, No",
-              )
-
-          yes_count = sum(1 for v in results.values() if v.lower().startswith("yes"))
-          verdict = "PASS" if yes_count == len(checks) else "FAIL"
-          findings = [f"**{k}**: `{v}`" for k, v in results.items()]
-          remediation = ""
-
-          if verdict == "FAIL":
-              remediation_model = (os.environ.get("FOUNDRY_REMEDIATION_MODEL") or "gpt-5.4-mini").strip()
-              explain_prompt = f"""You are a Code Review Critic. Microsoft-Decision-1 flagged this PR:
-Results: {json.dumps(results)}
-Issue: {spec.get('title')} - {spec.get('body')}
-Diff (truncated):
-{diff[:12000]}
-
-Write concise, actionable remediation notes with file references where possible."""
-              try:
-                  remediation = foundry_chat(remediation_model, explain_prompt, timeout=90)
-              except Exception as e:
-                  remediation = f"_Foundry remediation ({remediation_model}) unavailable: {e}_"
+          verdict = (data.get("verdict") or "SKIPPED").strip().upper()
+          score = int(data.get("spec_score") or 0)
+          comment = data.get("comment_markdown") or f"**Overall Verdict:** `{verdict}`\n"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"verdict={verdict}\n")
-              out.write(f"spec_score={yes_count}\n")
+              out.write(f"spec_score={score}\n")
 
-          body = [
-              "## Automated Outer-Loop Critic Eval",
-              f"**Overall Verdict:** `{verdict}`",
-              f"**Spec Score:** `{yes_count}/4`",
-              "",
-              "### Decision-1 Checks",
-              *findings,
-          ]
-          if remediation:
-              body.extend(["", "### Remediation Notes", remediation])
-
-          comment_path = "critic_comment.md"
-          with open(comment_path, "w", encoding="utf-8") as cf:
-              cf.write("\n".join(body) + "\n")
+          with open("critic_comment.md", "w", encoding="utf-8") as cf:
+              cf.write(comment if comment.endswith("\n") else comment + "\n")
 
           subprocess.check_call([
               "gh", "pr", "comment", os.environ["PR_NUMBER"],
               "--repo", os.environ["REPO"],
-              "--body-file", comment_path
+              "--body-file", "critic_comment.md",
           ])
 
-          if verdict != "PASS":
-              raise SystemExit(f"Critic verdict FAIL ({yes_count}/4 checks passed)")
+          if verdict == "FAIL":
+              raise SystemExit(f"Critic verdict FAIL ({score}/4 checks passed)")
           EOF
 
   emit-outer-loop-telemetry:

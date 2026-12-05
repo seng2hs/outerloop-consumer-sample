@@ -1,39 +1,31 @@
 # Outer Loop consumer sample — setup
 
-## Suggested GitHub repo name
+Repo: https://github.com/seng2hs/outerloop-consumer-sample  
+Local: `D:\Work\Senthil\outerloop-consumer-sample`
 
-`outerloop-consumer-sample` (under your org or personal account)
+## End-user model (no company secrets)
 
-## After you create the empty repo
+Consumers / students **never** get Foundry or LLM gateway keys.
 
-```bash
-cd D:\Work\ProNative\outerloop-consumer-sample
-git init
-git add .
-git commit -m "Initial Outer Loop consumer sample."
-git branch -M main
-git remote add origin https://github.com/<you>/outerloop-consumer-sample.git
-git push -u origin main
-```
-
-Or tell the agent the repo URL and it can push for you.
+| Need | Where it lives |
+| --- | --- |
+| Decision-1 + remediation | Company agent `POST /api/outer-loop/critic-eval` |
+| PR code review comments | Company agent `POST /api/code-review/review/github` |
+| Consumer Actions | Only `GITHUB_TOKEN` + optional `PRONATIVE_REVIEW_URL` |
 
 ## Repo settings (once)
 
-1. Create label `ai-assisted`
-2. Optional Actions secrets for full Outer Loop Job 3/4:
-   - `AZURE_FOUNDRY_ENDPOINT`, `AZURE_FOUNDRY_KEY` (Decision-1 + remediation chat via the same gateway)
-   - `OTEL_TRACES_ENDPOINT`, `OTEL_AUTH_HEADER`
-   - `GITLEAKS_LICENSE` (org repos)
-3. Optional Actions variables:
+1. Label `ai-assisted` (already created)
+2. Optional Actions **variable** (not a secret):
    - `PRONATIVE_REVIEW_URL` — default `https://dev-api.procodereview.pronative.ai`
-   - `FOUNDRY_REMEDIATION_MODEL` — chat model on Foundry for FAIL notes (default `gpt-5.4-mini`; no Anthropic key)
+3. Optional (company-only / skippable):
+   - `OTEL_*` for Langfuse from this repo (Job 4 skips if unset)
+   - `GITLEAKS_LICENSE` on org-owned repos
 
 ## How to test
 
-1. Create issue with acceptance criteria
-2. Branch → small change → PR with `Closes #N` and `ai-assisted` label
-3. Watch:
-   - Outer Loop Jobs 1–4
-   - CodeQL
-   - `CI — Trigger ProCodeReview Agent` (needs deployed agent URL or will fail curl until Dev is up)
+1. Create issue with acceptance criteria  
+2. Branch → small change → PR with `Closes #N` and `ai-assisted`  
+3. Watch Outer Loop Jobs 1–4, CodeQL, and `CI — Trigger ProCodeReview Agent`
+
+Until Dev agent deploy is healthy, Job 3 critic and the review curl may `SKIPPED` / fail soft — deterministic gates still run.
