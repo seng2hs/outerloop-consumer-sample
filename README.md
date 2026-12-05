@@ -1,36 +1,36 @@
 # Outer Loop consumer sample
 
-**Fork/template-style** .NET 10 repo used to test:
+**.NET 10** sample that exercises Outer Loop gates and the **ProCodeReview** product agent.  
+This repo does **not** hold gateway / Foundry / OTEL secrets.
 
-1. **Outer Loop** (`agentic-outer-loop-eval.yml`, merge telemetry, CodeQL) — Practice Groups 11–18 / Decision-1  
-2. **ProCodeReview agent call** (`ci-code-review.yml`) — POSTs to `procodereview-ag`
+Agent service: `procodereview-ag` → `https://dev-api.procodereview.pronative.ai`
 
-This is **not** the product agent. The agent lives in `procodereview-ag`.
-
-## Suggested GitHub name
-
-`outerloop-consumer-sample`
-
-Local folder: `D:\Work\ProNative\outerloop-consumer-sample`
-
-## Quick start
+## Local
 
 ```bash
 make check
 ```
 
-Open a small PR against an issue (`Closes #N`). See [docs/SETUP.md](docs/SETUP.md).
-
 ## What runs on a PR
 
 | Workflow | Purpose |
 | :--- | :--- |
+<<<<<<< Updated upstream
 | `agentic-outer-loop-eval.yml` | Size → CI/coverage/gitleaks → Decision-1 via **company agent API** |
 | `codeql.yml` | `Analyze (csharp)` |
 | `ci-code-review.yml` | Calls ProCodeReview HTTP API (student: `enable_critic: false`) |
+=======
+| `agentic-outer-loop-eval.yml` | Size → build/tests → **agent** `POST /api/outer-loop/critic-eval` |
+| `ci-code-review.yml` | **agent** `POST /api/code-review/review/github` |
+| `codeql.yml` | `Analyze (csharp)` |
+
+Override agent URL with repo variable `PRONATIVE_REVIEW_URL` if needed.
+
+See [docs/SETUP.md](docs/SETUP.md).
+>>>>>>> Stashed changes
 
 Langfuse/OTEL runs **inside** `procodereview-ag`, not in this repo.
 
 ## Sample domain
 
-`Cart` + unit tests — intentionally small so blast-radius gates stay green while you experiment.
+`Cart` + unit tests — kept small so blast-radius gates stay green.
