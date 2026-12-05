@@ -1,4 +1,4 @@
-namespace OuterLoop.Consumer.Sample;
+﻿namespace OuterLoop.Consumer.Sample;
 
 /// <summary>Tiny domain type so PRs have real code to review.</summary>
 public sealed class Cart
@@ -6,6 +6,9 @@ public sealed class Cart
     private readonly List<string> _items = [];
 
     public IReadOnlyList<string> Items => _items;
+
+    /// <summary>Number of line items in the cart.</summary>
+    public int ItemCount => _items.Count;
 
     public void Add(string? sku)
     {
@@ -17,7 +20,7 @@ public sealed class Cart
         _items.Add(sku.Trim());
     }
 
-    public int Count => _items.Count;
+    public int Count => ItemCount;
 
     public decimal Total(Func<string, decimal> priceOf) =>
         _items.Sum(sku => priceOf(sku));
