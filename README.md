@@ -15,21 +15,14 @@ make check
 
 | Workflow | Purpose |
 | :--- | :--- |
-<<<<<<< Updated upstream
-| `agentic-outer-loop-eval.yml` | Size → CI/coverage/gitleaks → Decision-1 via **company agent API** |
-| `codeql.yml` | `Analyze (csharp)` |
-| `ci-code-review.yml` | Calls ProCodeReview HTTP API (student: `enable_critic: false`) |
-=======
 | `agentic-outer-loop-eval.yml` | Size → build/tests → **agent** `POST /api/outer-loop/critic-eval` |
 | `ci-code-review.yml` | **agent** `POST /api/code-review/review/github` |
 | `codeql.yml` | `Analyze (csharp)` |
 
-Override agent URL with repo variable `PRONATIVE_REVIEW_URL` if needed.
+Override agent URL with repo variable `PRONATIVE_REVIEW_URL` if needed.  
+Langfuse/OTEL runs **inside** `procodereview-ag`, not in this repo.
 
 See [docs/SETUP.md](docs/SETUP.md).
->>>>>>> Stashed changes
-
-Langfuse/OTEL runs **inside** `procodereview-ag`, not in this repo.
 
 ## Sample domain
 

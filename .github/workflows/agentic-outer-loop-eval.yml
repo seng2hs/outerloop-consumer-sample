@@ -132,16 +132,9 @@ jobs:
           fi
           git diff "origin/${{ github.base_ref }}...HEAD" -- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json' > pr.diff
 
-<<<<<<< Updated upstream
-      - name: Run Hybrid Critic Eval via ProCodeReview agent (no gateway secrets here)
-        id: critic
-        env:
-          # Company-hosted agent holds Foundry/gateway keys. Consumers only need this URL.
-=======
       - name: Call ProCodeReview agent (Decision-1 critic-eval)
         id: critic
         env:
->>>>>>> Stashed changes
           PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -152,12 +145,8 @@ jobs:
 
           base = (os.environ.get("PRONATIVE_REVIEW_URL") or "").strip().rstrip("/")
           token = (os.environ.get("GH_TOKEN") or "").strip()
-<<<<<<< Updated upstream
-          url = f"{base}/api/outer-loop/critic-eval"
-=======
           if not base or not token:
               raise SystemExit("PRONATIVE_REVIEW_URL and GITHUB_TOKEN are required.")
->>>>>>> Stashed changes
 
           with open("issue_spec.json", encoding="utf-8") as f:
               spec = json.load(f)
@@ -168,11 +157,7 @@ jobs:
               "issue_title": spec.get("title") or "",
               "issue_body": spec.get("body") or "",
               "diff": diff,
-<<<<<<< Updated upstream
-              "repository": os.environ.get("REPO"),
-=======
               "repository": os.environ["REPO"],
->>>>>>> Stashed changes
               "pull_request_number": int(os.environ["PR_NUMBER"]),
           }
           url = f"{base}/api/outer-loop/critic-eval"
@@ -193,51 +178,7 @@ jobs:
               body = e.read().decode("utf-8", errors="replace")
               raise SystemExit(f"critic-eval failed HTTP {e.code}: {body[:800]}") from e
 
-<<<<<<< Updated upstream
-          req = urllib.request.Request(
-              url,
-              data=json.dumps(payload).encode("utf-8"),
-              headers={
-                  "Authorization": f"Bearer {token}",
-                  "Content-Type": "application/json",
-              },
-              method="POST",
-          )
-
-          try:
-              with urllib.request.urlopen(req, timeout=180) as resp:
-                  data = json.loads(resp.read().decode())
-          except urllib.error.HTTPError as e:
-              body = e.read().decode(errors="replace")
-              print(f"::warning::Outer Loop critic API HTTP {e.code}: {body[:500]}")
-              # Agent not deployed / unreachable — do not block the PR with a company infra issue.
-              data = {
-                  "verdict": "SKIPPED",
-                  "spec_score": 0,
-                  "comment_markdown": (
-                      "## Automated Outer-Loop Critic Eval\n"
-                      "**Overall Verdict:** `SKIPPED`\n\n"
-                      f"Could not reach Outer Loop critic at `{url}` (HTTP {e.code}). "
-                      "Deterministic gates still apply; Decision-1 runs on the company agent once it is up.\n"
-                  ),
-              }
-          except Exception as e:
-              print(f"::warning::Outer Loop critic API error: {e}")
-              data = {
-                  "verdict": "SKIPPED",
-                  "spec_score": 0,
-                  "comment_markdown": (
-                      "## Automated Outer-Loop Critic Eval\n"
-                      "**Overall Verdict:** `SKIPPED`\n\n"
-                      f"Outer Loop critic call failed: `{e}`.\n"
-                  ),
-              }
-
           verdict = (data.get("verdict") or "SKIPPED").strip().upper()
-          score = int(data.get("spec_score") or 0)
-          comment = data.get("comment_markdown") or f"**Overall Verdict:** `{verdict}`\n"
-=======
-          verdict = (data.get("verdict") or "SKIPPED").strip()
           score = int(data.get("spec_score") or 0)
           comment = (data.get("comment_markdown") or "").strip()
           if not comment:
@@ -246,7 +187,6 @@ jobs:
                   f"**Overall Verdict:** `{verdict}`\n"
                   f"**Spec Score:** `{score}/4`\n"
               )
->>>>>>> Stashed changes
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"verdict={verdict}\n")
@@ -261,11 +201,6 @@ jobs:
               "--body-file", "critic_comment.md",
           ])
 
-<<<<<<< Updated upstream
-          if verdict == "FAIL":
-              raise SystemExit(f"Critic verdict FAIL ({score}/4 checks passed)")
-          EOF
-=======
           if verdict not in ("PASS", "SKIPPED"):
               raise SystemExit(f"Critic verdict {verdict} ({score}/4 checks passed)")
           EOF
@@ -281,5 +216,3 @@ jobs:
           echo "OTLP / Langfuse runs on procodereview-ag when critic-eval is called."
           echo "No OTEL_TRACES_ENDPOINT / gateway secrets on this consumer repo."
           echo "Critic verdict: ${{ needs.pr-critic-eval.outputs.verdict || 'n/a' }} score=${{ needs.pr-critic-eval.outputs.spec_score || '0' }}"
->>>>>>> Stashed changes
-
