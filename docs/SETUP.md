@@ -5,27 +5,23 @@ Local: `D:\Work\Senthil\outerloop-consumer-sample`
 
 ## End-user model (no company secrets)
 
-Consumers / students **never** get Foundry or LLM gateway keys.
+Consumers / students **never** get Foundry, LLM gateway, or Langfuse/OTEL keys.
 
 | Need | Where it lives |
 | --- | --- |
-| Decision-1 + remediation | Company agent `POST /api/outer-loop/critic-eval` |
-| PR code review comments | Company agent `POST /api/code-review/review/github` |
-| Consumer Actions | Only `GITHUB_TOKEN` + optional `PRONATIVE_REVIEW_URL` |
+| Decision-1 + remediation + Langfuse span | Company agent (`procodereview-ag`) |
+| PR code review comments | Company agent |
+| Consumer Actions | Only automatic `GITHUB_TOKEN` (+ optional public URL var) |
 
 ## Repo settings (once)
 
-1. Label `ai-assisted` (already created)
+1. Label `ai-assisted`
 2. Optional Actions **variable** (not a secret):
    - `PRONATIVE_REVIEW_URL` — default `https://dev-api.procodereview.pronative.ai`
-3. Optional (company-only / skippable):
-   - `OTEL_*` for Langfuse from this repo (Job 4 skips if unset)
-   - `GITLEAKS_LICENSE` on org-owned repos
+3. Optional org-only: `GITLEAKS_LICENSE` if Gitleaks requires it on org repos
 
 ## How to test
 
 1. Create issue with acceptance criteria  
 2. Branch → small change → PR with `Closes #N` and `ai-assisted`  
-3. Watch Outer Loop Jobs 1–4, CodeQL, and `CI — Trigger ProCodeReview Agent`
-
-Until Dev agent deploy is healthy, Job 3 critic and the review curl may `SKIPPED` / fail soft — deterministic gates still run.
+3. Watch Outer Loop Jobs 1–3, CodeQL, and `CI — Trigger ProCodeReview Agent`
