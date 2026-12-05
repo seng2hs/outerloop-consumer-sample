@@ -1,0 +1,36 @@
+# Calls the ProCodeReview product agent (procodereview-ag).
+# Separate from Outer Loop gates in agentic-outer-loop-eval.yml.
+name: "CI — Trigger ProCodeReview Agent"
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  trigger-review:
+    name: Trigger PR Code Review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call ProCodeReview agent
+        env:
+          # Dev (until prod DNS is live). Override via repo variable PRONATIVE_REVIEW_URL.
+          PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BODY=$(jq -n \
+            --arg repo "${{ github.repository }}" \
+            --argjson pr "${{ github.event.pull_request.number }}" \
+            --arg sha "${{ github.event.pull_request.head.sha }}" \
+            '{repository:$repo, pull_request_number:$pr, commit_sha:$sha, enable_critic:false}')
+          echo "POST ${PRONATIVE_REVIEW_URL%/}/api/code-review/review/github"
+          curl -sS -f -X POST "${PRONATIVE_REVIEW_URL%/}/api/code-review/review/github" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$BODY" | tee review-response.json

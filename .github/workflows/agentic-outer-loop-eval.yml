@@ -1,0 +1,403 @@
+﻿name: Agentic Outer Loop — Deterministic Gates & Critic Eval
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: read
+  security-events: write
+
+concurrency:
+  group: outer-loop-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  provenance-and-size-gate:
+    name: 1. Provenance & PR Size Gate
+    runs-on: ubuntu-latest
+    outputs:
+      is_agent_pr: ${{ steps.detect.outputs.is_agent_pr }}
+      issue_number: ${{ steps.extract_issue.outputs.issue_number }}
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Agent Provenance (Group 11)
+        id: detect
+        run: |
+          COMMITS=$(git log origin/${{ github.base_ref }}..HEAD --format="%B")
+          LABELS="${{ join(github.event.pull_request.labels.*.name, ',') }}"
+          if echo "$COMMITS" | grep -qiE "Co-Authored-By:.*(Claude|Copilot|Cursor|Agent)" || echo "$LABELS" | grep -qi "ai-assisted"; then
+            echo "is_agent_pr=true" >> "$GITHUB_OUTPUT"
+            echo "Agent-authored PR detected."
+          else
+            echo "is_agent_pr=false" >> "$GITHUB_OUTPUT"
+            echo "Human-authored PR (running standard gates)."
+          fi
+
+      - name: Enforce Change Size / Blast Radius Limit (Group 14)
+        run: |
+          PATHSPECS=(-- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json')
+          CHANGED_FILES=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" "${PATHSPECS[@]}" | wc -l)
+          CHANGED_LINES=$(git diff --shortstat "origin/${{ github.base_ref }}...HEAD" "${PATHSPECS[@]}" | awk '{print $4 + $6}')
+          echo "Files changed: $CHANGED_FILES | Lines changed: ${CHANGED_LINES:-0}"
+
+          if [ "$CHANGED_FILES" -gt 15 ] || [ "${CHANGED_LINES:-0}" -gt 600 ]; then
+            echo "::error::PR exceeds blast-radius threshold (>15 files or >600 LOC). Split into smaller atomic PRs."
+            exit 1
+          fi
+
+      - name: Extract Linked Issue Number for Spec Eval
+        id: extract_issue
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          ISSUE=$(printf '%s' "$PR_BODY" | grep -oE '#[0-9]+' | head -n 1 | tr -d '#')
+          echo "issue_number=${ISSUE}" >> "$GITHUB_OUTPUT"
+
+  deterministic-gates:
+    name: 2. Deterministic Validation Gates
+    needs: provenance-and-size-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore (lockfile enforced)
+        run: dotnet restore OuterLoop.Consumer.Sample.sln
+
+      - name: Dependency & Supply-Chain Review
+        continue-on-error: true
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          deny-licenses: GPL-3.0, AGPL-3.0
+
+      - name: NuGet vulnerable package scan
+        run: dotnet list OuterLoop.Consumer.Sample.sln package --vulnerable --include-transitive
+
+      - name: Format verify
+        run: dotnet format OuterLoop.Consumer.Sample.sln --verify-no-changes --no-restore
+
+      - name: Build (warnings as errors)
+        run: dotnet build OuterLoop.Consumer.Sample.sln -c Release --no-restore -warnaserror
+
+      - name: Unit Tests & Coverage Floor (80 lines / 75 branches)
+        run: |
+          set -e
+          dotnet test OuterLoop.Consumer.Sample.sln -c Release --no-restore /p:CollectCoverage=true /p:Threshold=80 /p:ThresholdType=line
+          dotnet test OuterLoop.Consumer.Sample.sln -c Release --no-restore /p:CollectCoverage=true /p:Threshold=75 /p:ThresholdType=branch
+
+      - name: Secret Scan (Gitleaks — Group 13)
+        continue-on-error: true
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  pr-critic-eval:
+    name: 3. AI Critic Review (Spec vs. Diff)
+    needs: [provenance-and-size-gate, deterministic-gates]
+    outputs:
+      verdict: ${{ steps.critic.outputs.verdict }}
+      spec_score: ${{ steps.critic.outputs.spec_score }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gather Issue Spec & PR Diff
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ISSUE_NUM="${{ needs.provenance-and-size-gate.outputs.issue_number }}"
+          if [ -n "$ISSUE_NUM" ]; then
+            gh issue view "$ISSUE_NUM" --json title,body > issue_spec.json
+          else
+            echo '{"title":"No linked issue","body":"No acceptance criteria linked."}' > issue_spec.json
+          fi
+          git diff "origin/${{ github.base_ref }}...HEAD" -- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json' > pr.diff
+
+      - name: Run Hybrid Critic Eval (Microsoft-Decision-1 -> Claude Sonnet on Failure)
+        id: critic
+        env:
+          AZURE_FOUNDRY_ENDPOINT: ${{ secrets.AZURE_FOUNDRY_ENDPOINT }}
+          AZURE_FOUNDRY_KEY: ${{ secrets.AZURE_FOUNDRY_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, subprocess, urllib.request, urllib.error
+
+          endpoint = (os.environ.get("AZURE_FOUNDRY_ENDPOINT") or "").strip()
+          foundry_key = (os.environ.get("AZURE_FOUNDRY_KEY") or "").strip()
+          if not endpoint or not foundry_key:
+              print("::warning::AZURE_FOUNDRY_ENDPOINT/KEY not configured; skipping Decision-1 critic (outputs SKIPPED).")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("verdict=SKIPPED\n")
+                  out.write("spec_score=0\n")
+              skip_body = (
+                  "## Automated Outer-Loop Critic Eval\n"
+                  "**Overall Verdict:** `SKIPPED`\n\n"
+                  "Azure Foundry secrets are not configured on this repository yet. "
+                  "Deterministic gates still apply; Decision-1 / Claude critic will run once "
+                  "`AZURE_FOUNDRY_ENDPOINT` and `AZURE_FOUNDRY_KEY` are set.\n"
+              )
+              with open("critic_comment.md", "w", encoding="utf-8") as cf:
+                  cf.write(skip_body)
+              subprocess.check_call([
+                  "gh", "pr", "comment", os.environ["PR_NUMBER"],
+                  "--repo", os.environ["REPO"],
+                  "--body-file", "critic_comment.md"
+              ])
+              raise SystemExit(0)
+
+          with open("issue_spec.json") as f:
+              spec = json.load(f)
+          with open("pr.diff") as f:
+              diff = f.read()[:30000]
+
+          checks = {
+              "spec_compliant": "Does the PR diff satisfy all acceptance criteria in the Issue Spec?",
+              "scope_contained": "Are changes strictly limited to relevant files without unrequested dependencies?",
+              "tests_intact": "Are all existing unit test assertions preserved without weakening or skipping?",
+              "security_clean": "Is the diff free of hardcoded secrets, unsafe shell calls, or unvalidated inputs?"
+          }
+
+          results = {}
+          endpoint = endpoint.rstrip("/")
+
+          for key, question in checks.items():
+              payload = {
+                  "model": "Microsoft-Decision-1",
+                  "messages": [
+                      {
+                          "role": "user",
+                          "content": f"Issue: {spec.get('title')}\n{spec.get('body')}\n\nDiff:\n{diff}\n\nQuestion: {question}\nOptions: Yes, No"
+                      }
+                  ]
+              }
+              req = urllib.request.Request(
+                  f"{endpoint}/models/chat/completions?api-version=2024-05-01-preview",
+                  data=json.dumps(payload).encode(),
+                  headers={"api-key": foundry_key, "content-type": "application/json"}
+              )
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  data = json.loads(resp.read().decode())
+                  results[key] = data["choices"][0]["message"]["content"].strip()
+
+          yes_count = sum(1 for v in results.values() if v.lower().startswith("yes"))
+          verdict = "PASS" if yes_count == len(checks) else "FAIL"
+          findings = [f"**{k}**: `{v}`" for k, v in results.items()]
+          remediation = ""
+
+          if verdict == "FAIL" and os.environ.get("ANTHROPIC_API_KEY"):
+              explain_prompt = f"""You are a Code Review Critic. Microsoft-Decision-1 flagged this PR:
+          Results: {json.dumps(results)}
+          Issue: {spec.get('title')} - {spec.get('body')}
+          Diff (truncated):
+          {diff[:12000]}
+
+          Write concise, actionable remediation notes with file references where possible."""
+              anth_payload = {
+                  "model": "claude-sonnet-4-20250514",
+                  "max_tokens": 1200,
+                  "messages": [{"role": "user", "content": explain_prompt}]
+              }
+              anth_req = urllib.request.Request(
+                  "https://api.anthropic.com/v1/messages",
+                  data=json.dumps(anth_payload).encode(),
+                  headers={
+                      "x-api-key": os.environ["ANTHROPIC_API_KEY"],
+                      "anthropic-version": "2023-06-01",
+                      "content-type": "application/json"
+                  }
+              )
+              try:
+                  with urllib.request.urlopen(anth_req, timeout=90) as resp:
+                      anth = json.loads(resp.read().decode())
+                      parts = anth.get("content") or []
+                      remediation = "\n".join(p.get("text", "") for p in parts if p.get("type") == "text")
+              except Exception as e:
+                  remediation = f"_Claude remediation unavailable: {e}_"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"verdict={verdict}\n")
+              out.write(f"spec_score={yes_count}\n")
+
+          body = [
+              "## Automated Outer-Loop Critic Eval",
+              f"**Overall Verdict:** `{verdict}`",
+              f"**Spec Score:** `{yes_count}/4`",
+              "",
+              "### Decision-1 Checks",
+              *findings,
+          ]
+          if remediation:
+              body.extend(["", "### Remediation Notes", remediation])
+
+          comment_path = "critic_comment.md"
+          with open(comment_path, "w", encoding="utf-8") as cf:
+              cf.write("\n".join(body) + "\n")
+
+          subprocess.check_call([
+              "gh", "pr", "comment", os.environ["PR_NUMBER"],
+              "--repo", os.environ["REPO"],
+              "--body-file", comment_path
+          ])
+
+          if verdict != "PASS":
+              raise SystemExit(f"Critic verdict FAIL ({yes_count}/4 checks passed)")
+          EOF
+
+  emit-outer-loop-telemetry:
+    name: 4. Emit Outer Loop Telemetry (OTel / Langfuse)
+    needs: [provenance-and-size-gate, deterministic-gates, pr-critic-eval]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract Metrics & Push OTLP Span
+        env:
+          OTEL_TRACES_ENDPOINT: ${{ secrets.OTEL_TRACES_ENDPOINT }}
+          OTEL_AUTH_HEADER: ${{ secrets.OTEL_AUTH_HEADER }}
+          IS_AGENT_PR: ${{ needs.provenance-and-size-gate.outputs.is_agent_pr }}
+          DETERMINISTIC_RESULT: ${{ needs.deterministic-gates.result }}
+          CRITIC_VERDICT: ${{ needs.pr-critic-eval.outputs.verdict || 'SKIPPED' }}
+          CRITIC_SCORE: ${{ needs.pr-critic-eval.outputs.spec_score || '0' }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REPO_NAME: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, re, secrets, subprocess, time, urllib.request, urllib.error
+
+          endpoint = os.environ.get("OTEL_TRACES_ENDPOINT", "").strip()
+          if not endpoint:
+              print("OTEL_TRACES_ENDPOINT not configured; skipping telemetry export.")
+              raise SystemExit(0)
+
+          base_ref = os.environ["BASE_REF"]
+          pathspecs = [".", ":(exclude)**/bin/**", ":(exclude)**/obj/**", ":(exclude)**/packages.lock.json"]
+
+          files_out = subprocess.check_output(
+              ["git", "diff", "--name-only", f"origin/{base_ref}...HEAD", "--", *pathspecs]
+          ).decode().strip()
+          changed_files = len(files_out.splitlines()) if files_out else 0
+
+          shortstat = subprocess.check_output(
+              ["git", "diff", "--shortstat", f"origin/{base_ref}...HEAD", "--", *pathspecs]
+          ).decode()
+          ins = sum(int(m) for m in re.findall(r"(\d+) insertion", shortstat))
+          dels = sum(int(m) for m in re.findall(r"(\d+) deletion", shortstat))
+          changed_loc = ins + dels
+
+          commits = subprocess.check_output(
+              ["git", "log", f"origin/{base_ref}..HEAD", "--format=%B"]
+          ).decode()
+          session_match = re.search(r"Agent-Session-Id:\s*([a-zA-Z0-9_-]+)", commits)
+          agent_session_id = session_match.group(1) if session_match else "unlinked"
+
+          trace_id = secrets.token_hex(16)
+          span_id = secrets.token_hex(8)
+          end_ns = time.time_ns()
+          start_ns = end_ns - 1_000_000_000
+
+          ci_passed = os.environ["DETERMINISTIC_RESULT"] == "success"
+          critic_verdict = os.environ["CRITIC_VERDICT"]
+          critic_score = int(os.environ["CRITIC_SCORE"])
+
+          otlp_payload = {
+              "resourceSpans": [
+                  {
+                      "resource": {
+                          "attributes": [
+                              {"key": "service.name", "value": {"stringValue": "pronative-outer-loop-ci"}},
+                              {"key": "deployment.environment", "value": {"stringValue": "foundry-cohort"}},
+                              {"key": "vcs.repository.name", "value": {"stringValue": os.environ["REPO_NAME"]}},
+                          ]
+                      },
+                      "scopeSpans": [
+                          {
+                              "scope": {"name": "github.actions.outer_loop", "version": "1.0.0"},
+                              "spans": [
+                                  {
+                                      "traceId": trace_id,
+                                      "spanId": span_id,
+                                      "name": f"outer_loop.pr_gate #{os.environ['PR_NUMBER']}",
+                                      "kind": 1,
+                                      "startTimeUnixNano": str(start_ns),
+                                      "endTimeUnixNano": str(end_ns),
+                                      "status": {
+                                          "code": 1 if (ci_passed and critic_verdict in ("PASS", "SKIPPED")) else 2,
+                                          "message": f"CI={os.environ['DETERMINISTIC_RESULT']}, Critic={critic_verdict}"
+                                      },
+                                      "attributes": [
+                                          {"key": "langfuse.session.id", "value": {"stringValue": agent_session_id}},
+                                          {"key": "langfuse.user.id", "value": {"stringValue": os.environ["PR_AUTHOR"]}},
+                                          {"key": "langfuse.trace.tags", "value": {"arrayValue": {"values": [
+                                              {"stringValue": "outer-loop"},
+                                              {"stringValue": f"critic:{critic_verdict.lower()}"}
+                                          ]}}},
+                                          {"key": "pr.number", "value": {"intValue": int(os.environ["PR_NUMBER"])}},
+                                          {"key": "pr.head_sha", "value": {"stringValue": os.environ["HEAD_SHA"]}},
+                                          {"key": "pr.is_agent_authored", "value": {"boolValue": os.environ["IS_AGENT_PR"] == "true"}},
+                                          {"key": "pr.changed_files", "value": {"intValue": changed_files}},
+                                          {"key": "pr.changed_loc", "value": {"intValue": changed_loc}},
+                                          {"key": "pr.insertions", "value": {"intValue": ins}},
+                                          {"key": "pr.deletions", "value": {"intValue": dels}},
+                                          {"key": "outer_loop.ci_passed", "value": {"boolValue": ci_passed}},
+                                          {"key": "outer_loop.critic_verdict", "value": {"stringValue": critic_verdict}},
+                                          {"key": "outer_loop.critic_spec_score", "value": {"intValue": critic_score}},
+                                      ]
+                                  }
+                              ]
+                          }
+                      ]
+                  }
+              ]
+          }
+
+          headers = {"Content-Type": "application/json"}
+          auth_header = os.environ.get("OTEL_AUTH_HEADER", "").strip()
+          if auth_header:
+              headers["Authorization"] = auth_header
+
+          req = urllib.request.Request(
+              endpoint,
+              data=json.dumps(otlp_payload).encode("utf-8"),
+              headers=headers,
+              method="POST"
+          )
+
+          try:
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  print(f"Emitted Outer Loop OTLP span (HTTP {resp.status}) | Session: {agent_session_id} | LOC: {changed_loc} | Critic: {critic_verdict}")
+          except urllib.error.HTTPError as e:
+              print(f"::warning::Failed to emit OTLP telemetry (HTTP {e.code}): {e.read().decode()}")
+          except Exception as e:
+              print(f"::warning::Telemetry emission error: {e}")
+          EOF
+
