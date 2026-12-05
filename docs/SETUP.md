@@ -22,12 +22,12 @@ Or tell the agent the repo URL and it can push for you.
 
 1. Create label `ai-assisted`
 2. Optional Actions secrets for full Outer Loop Job 3/4:
-   - `AZURE_FOUNDRY_ENDPOINT`, `AZURE_FOUNDRY_KEY`
-   - `ANTHROPIC_API_KEY` (remediation on FAIL)
+   - `AZURE_FOUNDRY_ENDPOINT`, `AZURE_FOUNDRY_KEY` (Decision-1 + remediation chat via the same gateway)
    - `OTEL_TRACES_ENDPOINT`, `OTEL_AUTH_HEADER`
    - `GITLEAKS_LICENSE` (org repos)
-3. Optional Actions variable:
-   - `PRONATIVE_REVIEW_URL` — default `https://dev-api.procodereview.pronative.ai` (or `http://host.docker.internal:5037` is not reachable from GitHub-hosted runners; for local agent testing call curl yourself)
+3. Optional Actions variables:
+   - `PRONATIVE_REVIEW_URL` — default `https://dev-api.procodereview.pronative.ai`
+   - `FOUNDRY_REMEDIATION_MODEL` — chat model on Foundry for FAIL notes (default `gpt-5.4-mini`; no Anthropic key)
 
 ## How to test
 

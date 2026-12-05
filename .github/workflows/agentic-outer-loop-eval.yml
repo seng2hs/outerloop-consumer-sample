@@ -132,12 +132,13 @@ jobs:
           fi
           git diff "origin/${{ github.base_ref }}...HEAD" -- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json' > pr.diff
 
-      - name: Run Hybrid Critic Eval (Microsoft-Decision-1 -> Claude Sonnet on Failure)
+      - name: Run Hybrid Critic Eval (Microsoft-Decision-1 -> Foundry model on Failure)
         id: critic
         env:
           AZURE_FOUNDRY_ENDPOINT: ${{ secrets.AZURE_FOUNDRY_ENDPOINT }}
           AZURE_FOUNDRY_KEY: ${{ secrets.AZURE_FOUNDRY_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Chat model on the same Foundry/Pronative gateway used for remediation notes (not Decision-1).
+          FOUNDRY_REMEDIATION_MODEL: ${{ vars.FOUNDRY_REMEDIATION_MODEL || 'gpt-5.4-mini' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
@@ -156,7 +157,7 @@ jobs:
                   "## Automated Outer-Loop Critic Eval\n"
                   "**Overall Verdict:** `SKIPPED`\n\n"
                   "Azure Foundry secrets are not configured on this repository yet. "
-                  "Deterministic gates still apply; Decision-1 / Claude critic will run once "
+                  "Deterministic gates still apply; Decision-1 / Foundry remediation will run once "
                   "`AZURE_FOUNDRY_ENDPOINT` and `AZURE_FOUNDRY_KEY` are set.\n"
               )
               with open("critic_comment.md", "w", encoding="utf-8") as cf:
@@ -182,60 +183,47 @@ jobs:
 
           results = {}
           endpoint = endpoint.rstrip("/")
+          chat_url = f"{endpoint}/models/chat/completions?api-version=2024-05-01-preview"
+          headers = {"api-key": foundry_key, "content-type": "application/json"}
 
-          for key, question in checks.items():
+          def foundry_chat(model: str, content: str, timeout: int = 60) -> str:
               payload = {
-                  "model": "Microsoft-Decision-1",
-                  "messages": [
-                      {
-                          "role": "user",
-                          "content": f"Issue: {spec.get('title')}\n{spec.get('body')}\n\nDiff:\n{diff}\n\nQuestion: {question}\nOptions: Yes, No"
-                      }
-                  ]
+                  "model": model,
+                  "messages": [{"role": "user", "content": content}],
               }
               req = urllib.request.Request(
-                  f"{endpoint}/models/chat/completions?api-version=2024-05-01-preview",
+                  chat_url,
                   data=json.dumps(payload).encode(),
-                  headers={"api-key": foundry_key, "content-type": "application/json"}
+                  headers=headers,
               )
-              with urllib.request.urlopen(req, timeout=60) as resp:
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
                   data = json.loads(resp.read().decode())
-                  results[key] = data["choices"][0]["message"]["content"].strip()
+              return data["choices"][0]["message"]["content"].strip()
+
+          for key, question in checks.items():
+              results[key] = foundry_chat(
+                  "Microsoft-Decision-1",
+                  f"Issue: {spec.get('title')}\n{spec.get('body')}\n\nDiff:\n{diff}\n\nQuestion: {question}\nOptions: Yes, No",
+              )
 
           yes_count = sum(1 for v in results.values() if v.lower().startswith("yes"))
           verdict = "PASS" if yes_count == len(checks) else "FAIL"
           findings = [f"**{k}**: `{v}`" for k, v in results.items()]
           remediation = ""
 
-          if verdict == "FAIL" and os.environ.get("ANTHROPIC_API_KEY"):
+          if verdict == "FAIL":
+              remediation_model = (os.environ.get("FOUNDRY_REMEDIATION_MODEL") or "gpt-5.4-mini").strip()
               explain_prompt = f"""You are a Code Review Critic. Microsoft-Decision-1 flagged this PR:
-          Results: {json.dumps(results)}
-          Issue: {spec.get('title')} - {spec.get('body')}
-          Diff (truncated):
-          {diff[:12000]}
+Results: {json.dumps(results)}
+Issue: {spec.get('title')} - {spec.get('body')}
+Diff (truncated):
+{diff[:12000]}
 
-          Write concise, actionable remediation notes with file references where possible."""
-              anth_payload = {
-                  "model": "claude-sonnet-4-20250514",
-                  "max_tokens": 1200,
-                  "messages": [{"role": "user", "content": explain_prompt}]
-              }
-              anth_req = urllib.request.Request(
-                  "https://api.anthropic.com/v1/messages",
-                  data=json.dumps(anth_payload).encode(),
-                  headers={
-                      "x-api-key": os.environ["ANTHROPIC_API_KEY"],
-                      "anthropic-version": "2023-06-01",
-                      "content-type": "application/json"
-                  }
-              )
+Write concise, actionable remediation notes with file references where possible."""
               try:
-                  with urllib.request.urlopen(anth_req, timeout=90) as resp:
-                      anth = json.loads(resp.read().decode())
-                      parts = anth.get("content") or []
-                      remediation = "\n".join(p.get("text", "") for p in parts if p.get("type") == "text")
+                  remediation = foundry_chat(remediation_model, explain_prompt, timeout=90)
               except Exception as e:
-                  remediation = f"_Claude remediation unavailable: {e}_"
+                  remediation = f"_Foundry remediation ({remediation_model}) unavailable: {e}_"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"verdict={verdict}\n")
