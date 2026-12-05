@@ -10,6 +10,7 @@ public class CartTests
         var cart = new Cart();
         cart.Add("SKU-1");
         Assert.Equal(1, cart.Count);
+        Assert.Equal(1, cart.ItemCount);
     }
 
     [Fact]
