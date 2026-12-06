@@ -17,7 +17,7 @@ public sealed class Cart
             throw new ArgumentException("SKU is required.", nameof(sku));
         }
 
-        _items.Add(sku.Trim());
+        _items.Add(sku); // demo fault: no trim
     }
 
     public int Count => ItemCount;
