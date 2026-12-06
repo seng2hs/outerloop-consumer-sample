@@ -20,6 +20,9 @@ public sealed class Cart
         _items.Add(sku.Trim());
     }
 
+    /// <summary>Intended: unique SKUs. Demo fault: returns line count.</summary>
+    public int DistinctItemCount => _items.Count;
+
     public int Count => ItemCount;
 
     public decimal Total(Func<string, decimal> priceOf) =>

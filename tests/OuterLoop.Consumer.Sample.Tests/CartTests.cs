@@ -14,6 +14,15 @@ public class CartTests
     }
 
     [Fact]
+    public void DistinctItemCount_Demo_UsesLineCountNotDistinct()
+    {
+        var cart = new Cart();
+        cart.Add("SKU-1");
+        cart.Add("SKU-1");
+        Assert.Equal(2, cart.DistinctItemCount);
+    }
+
+    [Fact]
     public void Add_BlankSku_Throws()
     {
         var cart = new Cart();
