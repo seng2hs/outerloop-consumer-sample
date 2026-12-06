@@ -1,0 +1,51 @@
+name: Feature / acceptance criteria
+description: Small Outer Loop training or product change with clear acceptance criteria
+title: "[Feature]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write criteria Decision-1 can evaluate against the PR diff. Keep scope tight (≤15 files / ≤600 LOC).
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What should change and why.
+      placeholder: Expose a read-only helper so callers can read cart size without touching Items.
+    validations:
+      required: true
+  - type: checkboxes
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: All checked items must be true for a PASSing Decision-1 eval.
+      options:
+        - label: Observable behavior is specified (API / return value / error cases)
+          required: true
+        - label: Existing unit tests must keep passing without weakened or skipped assertions
+          required: true
+        - label: No new package dependencies unless explicitly requested below
+          required: true
+  - type: textarea
+    id: criteria_detail
+    attributes:
+      label: Detailed acceptance criteria
+      description: Bullet list Decision-1 will treat as the Issue Spec.
+      placeholder: |
+        - [ ] Cart exposes DistinctItemCount equal to the number of unique SKUs
+        - [ ] Existing unit tests still pass
+        - [ ] No new dependencies
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: Explicit non-goals (helps scope_contained).
+      placeholder: |
+        - Pricing / discounts
+        - Persistence
+        - New NuGet packages
+    validations:
+      required: true

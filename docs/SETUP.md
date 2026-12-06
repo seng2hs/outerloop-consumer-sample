@@ -31,3 +31,11 @@ Consumers **never** get Foundry, LLM gateway, or Langfuse/OTEL keys.
    - **CodeQL** — `Analyze (csharp)`
 
 `ai-assisted` label / provenance tuning can wait; critic-eval and code-review call the agent on every non-draft PR.
+
+## Design
+
+See [OUTER_LOOP_DESIGN.md](./OUTER_LOOP_DESIGN.md) for step-by-step Outer Loop flow, agent endpoints, and dependency diagrams.
+
+## Training
+
+See [TRAINING_SCENARIOS.md](./TRAINING_SCENARIOS.md) for happy-path and intentional failure demos (Decision-1 checks, Job 1/2 gates, soft-skip).
