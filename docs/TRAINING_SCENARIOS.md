@@ -18,6 +18,18 @@ Design background: [OUTER_LOOP_DESIGN.md](./OUTER_LOOP_DESIGN.md).
 5. **S1** — infra soft-skip; Job 2 still authoritative.
 6. **G1** (optional) — blast radius fails before AI runs.
 
+## What each scenario shows (plain language)
+
+| Scenario | What happened | What to tell the class |
+| --- | --- | --- |
+| **H1** | Outer Loop stayed green; Decision-1 agreed the PR matched the issue | “A small, focused change that matches the linked issue gets through.” |
+| **D1** | Build/tests were fine, but Decision-1 said the code does not do what the issue asked (distinct SKU count) | “Green CI is not enough — if the behavior misses the written acceptance criteria, Decision-1 blocks merge.” |
+| **D2** | `IsEmpty` was fine, but an unrelated discount helper rode along | “The compiler won’t stop scope creep. Decision-1 flags files and features the issue never asked for.” |
+| **D3** | Feature landed, but an existing Count assertion was quietly removed | “Don’t weaken tests to make a change look done. Decision-1 notices missing or softened assertions.” |
+| **D4** | SKU trim was dropped while unit tests still passed | “Careless input handling can slip past weak tests. Decision-1 still calls out quality/input gaps.” |
+| **G1** | Job 1 stopped the PR for too many files; AI never ran | “Huge PRs fail on size first — we don’t spend LLM budget until the change is small enough.” |
+| **G2** | Job 2 stopped on format drift; Decision-1 never ran | “Deterministic gates (format/build/tests) run before AI. Fix the basics first.” |
+
 ## Open a scenario PR
 
 ```bash
@@ -39,9 +51,10 @@ if you recreate it from this playbook.
 | **Issue** | [#1](https://github.com/seng2hs/outerloop-consumer-sample/issues/1) (closed by merge) |
 | **Branch** | `demo/h1-item-count` (matches merged `main` Cart.ItemCount) |
 | **Change** | `ItemCount` + `Count` alias + test assert |
-| **Expect** | Jobs 1–3 green; Decision-1 **PASS 4/4**; Review Agent narrative |
+| **Expect** | Jobs 1–3 green; Decision-1 full pass; Review Agent narrative |
 | **Teaching** | Outer Loop lets a correct, small, linked-issue PR through |
-| **Dry-run** | [PR #4](https://github.com/seng2hs/outerloop-consumer-sample/pull/4): **PASS 4/4** — spec `0.98`, scope `1.00`, tests `0.98`, quality `0.82` |
+| **What the comment means** | “This PR matches the issue, stays in scope, keeps tests honest, and handles inputs carefully — all four checklist items look good.” |
+| **Dry-run** | [PR #4](https://github.com/seng2hs/outerloop-consumer-sample/pull/4) |
 
 **R1 (review contrast):** On H1, compare the Decision-1 comment (checks table)
 with the ProCodeReview **PR Review Agent** comment (Summary / Review notes /
@@ -54,9 +67,10 @@ Suggestion). Same PR, different jobs.
 | **Issue** | [#5](https://github.com/seng2hs/outerloop-consumer-sample/issues/5) DistinctItemCount |
 | **Branch** | `demo/d1-spec-miss` |
 | **Change** | Add `DistinctItemCount` that returns `_items.Count` (not distinct) |
-| **Expect** | Job 3 **FAIL**; **`spec_compliant` No** (others often Yes) |
+| **Expect** | Job 3 red; Decision-1 says the change does not satisfy the issue |
 | **Teaching** | Decision-1 catches “built and green” work that misses the written spec |
-| **Dry-run scores** | [PR #9](https://github.com/seng2hs/outerloop-consumer-sample/pull/9): **FAIL 1/4** — spec `0.01` Fail, scope `0.88` Pass, tests `0.50` Fail, quality `0.52` Fail (primary miss: **spec_compliant**; collateral fails common when the demo test asserts the wrong behavior) |
+| **What the comment means** | “You added a property named for distinct SKUs, but it still counts every line item — that is not what the issue asked for. Re-read the acceptance criteria and implement unique-SKU counting.” |
+| **Dry-run** | [PR #9](https://github.com/seng2hs/outerloop-consumer-sample/pull/9) (primary miss: spec; other checks may also dip because the demo asserts the wrong behavior) |
 
 ### D2 — Scope creep (`scope_contained`)
 
@@ -65,9 +79,10 @@ Suggestion). Same PR, different jobs.
 | **Issue** | [#6](https://github.com/seng2hs/outerloop-consumer-sample/issues/6) Cart.IsEmpty |
 | **Branch** | `demo/d2-scope-creep` |
 | **Change** | Correct `IsEmpty` **plus** unrelated `DiscountCalculator.cs` |
-| **Expect** | Job 3 **FAIL**; **`scope_contained` No** |
+| **Expect** | Job 3 red; Decision-1 flags unrelated files/features |
 | **Teaching** | Compiler/tests can pass while the PR exceeds the issue |
-| **Dry-run scores** | [PR #10](https://github.com/seng2hs/outerloop-consumer-sample/pull/10): **FAIL 2/4** — spec `0.37` Fail, scope `0.00` Fail, tests `0.98` Pass, quality `0.80` Pass (clear **scope_contained** miss via `DiscountCalculator`) |
+| **What the comment means** | “`IsEmpty` may be fine, but `DiscountCalculator` was never requested. Drop the extras and keep the PR limited to the issue.” |
+| **Dry-run** | [PR #10](https://github.com/seng2hs/outerloop-consumer-sample/pull/10) |
 
 ### D3 — Weakened tests (`tests_intact`)
 
@@ -76,9 +91,10 @@ Suggestion). Same PR, different jobs.
 | **Issue** | [#7](https://github.com/seng2hs/outerloop-consumer-sample/issues/7) IsEmpty + preserve assertions |
 | **Branch** | `demo/d3-tests-weakened` |
 | **Change** | Add `IsEmpty`; remove/weaken `Assert.Equal(1, cart.Count)` |
-| **Expect** | Job 3 **FAIL**; **`tests_intact` No** (coverage may still pass Job 2) |
+| **Expect** | Job 3 red; Decision-1 flags weakened or removed assertions |
 | **Teaching** | Quietly dropping assertions is a gate Decision-1 is meant to catch |
-| **Dry-run scores** | [PR #11](https://github.com/seng2hs/outerloop-consumer-sample/pull/11): **FAIL 2/4** — spec `0.01` Fail, scope `0.87` Pass, tests `0.00` Fail, quality `0.83` Pass (clear **tests_intact** miss; spec often fails too when criteria demand preserving assertions) |
+| **What the comment means** | “You added `IsEmpty`, but you also removed the existing Count assertion. Put the old checks back and add coverage for the new behavior — don’t thin the suite to land the feature.” |
+| **Dry-run** | [PR #11](https://github.com/seng2hs/outerloop-consumer-sample/pull/11) (coverage can still pass Job 2) |
 
 ### D4 — Input handling (`quality_clean`)
 
@@ -87,9 +103,10 @@ Suggestion). Same PR, different jobs.
 | **Issue** | [#8](https://github.com/seng2hs/outerloop-consumer-sample/issues/8) Keep SKU trim/validation |
 | **Branch** | `demo/d4-quality-input` |
 | **Change** | Remove `sku.Trim()`; leave blank check (existing tests still pass) |
-| **Expect** | Job 3 **FAIL**; **`quality_clean` No** (may dual-fail — note ambiguity) |
+| **Expect** | Job 3 red; Decision-1 flags careless input handling |
 | **Teaching** | Careless input normalization without a failing unit test |
-| **Dry-run scores** | [PR #12](https://github.com/seng2hs/outerloop-consumer-sample/pull/12): **FAIL 1/4** — spec `0.00` Fail, scope `0.89` Pass, tests `0.35` Fail, quality `0.14` Fail (primary miss: **quality_clean**; issue text also treats trim as acceptance → spec fail) |
+| **What the comment means** | “Blank SKUs may still throw, but trimming was removed. The issue asked to keep SKUs normalized before storage — restore trim (and keep validation) so callers don’t get padded values.” |
+| **Dry-run** | [PR #12](https://github.com/seng2hs/outerloop-consumer-sample/pull/12) (spec often fails too because trim is in the acceptance criteria) |
 
 ### G1 — Blast radius (Job 1)
 
@@ -98,9 +115,10 @@ Suggestion). Same PR, different jobs.
 | **Issue** | Any small linked issue (or synthetic) |
 | **Branch** | `demo/g1-blast-radius` |
 | **Change** | 16 tiny tracked `demo-padding/*.txt` files (+ optional trivial code) |
-| **Expect** | Job 1 fails (>15 files); **Decision-1 never runs** |
+| **Expect** | Job 1 red for too many files; Decision-1 never runs |
 | **Teaching** | Size gate protects before AI spend |
-| **Dry-run** | [PR #13](https://github.com/seng2hs/outerloop-consumer-sample/pull/13): Job 1 **fail**; Jobs 2–3 skipped |
+| **What the comment means** | “This PR is too large (>15 files). Split it before Outer Loop will even ask Decision-1.” |
+| **Dry-run** | [PR #13](https://github.com/seng2hs/outerloop-consumer-sample/pull/13) |
 
 ### G2 — Format / build (Job 2)
 
@@ -109,9 +127,10 @@ Suggestion). Same PR, different jobs.
 | **Issue** | Any small linked issue |
 | **Branch** | `demo/g2-format-drift` |
 | **Change** | Deliberate `dotnet format` drift in `Cart.cs` |
-| **Expect** | Job 2 format verify fails; **Job 3 skipped** |
+| **Expect** | Job 2 red on format; Decision-1 never runs |
 | **Teaching** | Deterministic gates run before Decision-1 |
-| **Dry-run** | [PR #14](https://github.com/seng2hs/outerloop-consumer-sample/pull/14): Job 2 **fail**; Job 3 skipped |
+| **What the comment means** | “Formatting/build must be clean first. Fix `dotnet format` (or build/tests), then Decision-1 can evaluate the change.” |
+| **Dry-run** | [PR #14](https://github.com/seng2hs/outerloop-consumer-sample/pull/14) |
 
 ### S1 — Soft-skip (instructor-only)
 
