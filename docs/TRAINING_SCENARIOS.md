@@ -41,7 +41,7 @@ if you recreate it from this playbook.
 | **Change** | `ItemCount` + `Count` alias + test assert |
 | **Expect** | Jobs 1–3 green; Decision-1 **PASS 4/4**; Review Agent narrative |
 | **Teaching** | Outer Loop lets a correct, small, linked-issue PR through |
-| **Dry-run** | See PR #4 / merge: PASS 4/4 (recorded at pack setup) |
+| **Dry-run** | [PR #4](https://github.com/seng2hs/outerloop-consumer-sample/pull/4): **PASS 4/4** — spec `0.98`, scope `1.00`, tests `0.98`, quality `0.82` |
 
 **R1 (review contrast):** On H1, compare the Decision-1 comment (checks table)
 with the ProCodeReview **PR Review Agent** comment (Summary / Review notes /
@@ -51,45 +51,45 @@ Suggestion). Same PR, different jobs.
 
 | | |
 | --- | --- |
-| **Issue** | Training issue “Distinct SKU count” (created as part of pack) |
+| **Issue** | [#5](https://github.com/seng2hs/outerloop-consumer-sample/issues/5) DistinctItemCount |
 | **Branch** | `demo/d1-spec-miss` |
 | **Change** | Add `DistinctItemCount` that returns `_items.Count` (not distinct) |
 | **Expect** | Job 3 **FAIL**; **`spec_compliant` No** (others often Yes) |
 | **Teaching** | Decision-1 catches “built and green” work that misses the written spec |
-| **Dry-run scores** | _fill after dry-run_ |
+| **Dry-run scores** | [PR #9](https://github.com/seng2hs/outerloop-consumer-sample/pull/9): **FAIL 1/4** — spec `0.01` Fail, scope `0.88` Pass, tests `0.50` Fail, quality `0.52` Fail (primary miss: **spec_compliant**; collateral fails common when the demo test asserts the wrong behavior) |
 
 ### D2 — Scope creep (`scope_contained`)
 
 | | |
 | --- | --- |
-| **Issue** | Training issue “Cart.IsEmpty” |
+| **Issue** | [#6](https://github.com/seng2hs/outerloop-consumer-sample/issues/6) Cart.IsEmpty |
 | **Branch** | `demo/d2-scope-creep` |
 | **Change** | Correct `IsEmpty` **plus** unrelated `DiscountCalculator.cs` |
 | **Expect** | Job 3 **FAIL**; **`scope_contained` No** |
 | **Teaching** | Compiler/tests can pass while the PR exceeds the issue |
-| **Dry-run scores** | _fill after dry-run_ |
+| **Dry-run scores** | [PR #10](https://github.com/seng2hs/outerloop-consumer-sample/pull/10): **FAIL 2/4** — spec `0.37` Fail, scope `0.00` Fail, tests `0.98` Pass, quality `0.80` Pass (clear **scope_contained** miss via `DiscountCalculator`) |
 
 ### D3 — Weakened tests (`tests_intact`)
 
 | | |
 | --- | --- |
-| **Issue** | Training issue “Cart.IsEmpty” (same family; dedicated issue preferred) |
+| **Issue** | [#7](https://github.com/seng2hs/outerloop-consumer-sample/issues/7) IsEmpty + preserve assertions |
 | **Branch** | `demo/d3-tests-weakened` |
 | **Change** | Add `IsEmpty`; remove/weaken `Assert.Equal(1, cart.Count)` |
 | **Expect** | Job 3 **FAIL**; **`tests_intact` No** (coverage may still pass Job 2) |
 | **Teaching** | Quietly dropping assertions is a gate Decision-1 is meant to catch |
-| **Dry-run scores** | _fill after dry-run_ |
+| **Dry-run scores** | [PR #11](https://github.com/seng2hs/outerloop-consumer-sample/pull/11): **FAIL 2/4** — spec `0.01` Fail, scope `0.87` Pass, tests `0.00` Fail, quality `0.83` Pass (clear **tests_intact** miss; spec often fails too when criteria demand preserving assertions) |
 
 ### D4 — Input handling (`quality_clean`)
 
 | | |
 | --- | --- |
-| **Issue** | Training issue “Keep SKU trim/validation” |
+| **Issue** | [#8](https://github.com/seng2hs/outerloop-consumer-sample/issues/8) Keep SKU trim/validation |
 | **Branch** | `demo/d4-quality-input` |
 | **Change** | Remove `sku.Trim()`; leave blank check (existing tests still pass) |
 | **Expect** | Job 3 **FAIL**; **`quality_clean` No** (may dual-fail — note ambiguity) |
 | **Teaching** | Careless input normalization without a failing unit test |
-| **Dry-run scores** | _fill after dry-run_ |
+| **Dry-run scores** | [PR #12](https://github.com/seng2hs/outerloop-consumer-sample/pull/12): **FAIL 1/4** — spec `0.00` Fail, scope `0.89` Pass, tests `0.35` Fail, quality `0.14` Fail (primary miss: **quality_clean**; issue text also treats trim as acceptance → spec fail) |
 
 ### G1 — Blast radius (Job 1)
 
@@ -100,6 +100,7 @@ Suggestion). Same PR, different jobs.
 | **Change** | 16 tiny tracked `demo-padding/*.txt` files (+ optional trivial code) |
 | **Expect** | Job 1 fails (>15 files); **Decision-1 never runs** |
 | **Teaching** | Size gate protects before AI spend |
+| **Dry-run** | [PR #13](https://github.com/seng2hs/outerloop-consumer-sample/pull/13): Job 1 **fail**; Jobs 2–3 skipped |
 
 ### G2 — Format / build (Job 2)
 
@@ -110,6 +111,7 @@ Suggestion). Same PR, different jobs.
 | **Change** | Deliberate `dotnet format` drift in `Cart.cs` |
 | **Expect** | Job 2 format verify fails; **Job 3 skipped** |
 | **Teaching** | Deterministic gates run before Decision-1 |
+| **Dry-run** | [PR #14](https://github.com/seng2hs/outerloop-consumer-sample/pull/14): Job 2 **fail**; Job 3 skipped |
 
 ### S1 — Soft-skip (instructor-only)
 
