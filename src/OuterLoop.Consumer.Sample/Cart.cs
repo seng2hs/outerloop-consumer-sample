@@ -20,6 +20,8 @@ public sealed class Cart
         _items.Add(sku.Trim());
     }
 
+    public bool IsEmpty => ItemCount == 0;
+
     public int Count => ItemCount;
 
     public decimal Total(Func<string, decimal> priceOf) =>

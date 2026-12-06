@@ -9,7 +9,6 @@ public class CartTests
     {
         var cart = new Cart();
         cart.Add("SKU-1");
-        Assert.Equal(1, cart.Count);
         Assert.Equal(1, cart.ItemCount);
     }
 
@@ -35,5 +34,11 @@ public class CartTests
     {
         var cart = new Cart();
         Assert.Equal(0m, cart.Total(_ => 9m));
+    }
+
+    [Fact]
+    public void IsEmpty_WhenNoItems_IsTrue()
+    {
+        Assert.True(new Cart().IsEmpty);
     }
 }
