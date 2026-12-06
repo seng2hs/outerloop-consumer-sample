@@ -7,6 +7,9 @@ public sealed class Cart
 
     public IReadOnlyList<string> Items => _items;
 
+    /// <summary>Number of line items in the cart.</summary>
+    public int ItemCount => _items.Count;
+
     public void Add(string? sku)
     {
         if (string.IsNullOrWhiteSpace(sku))
@@ -17,7 +20,7 @@ public sealed class Cart
         _items.Add(sku.Trim());
     }
 
-    public int Count => _items.Count;
+    public int Count => ItemCount;
 
     public decimal Total(Func<string, decimal> priceOf) =>
         _items.Sum(sku => priceOf(sku));
