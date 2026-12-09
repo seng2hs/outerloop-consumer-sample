@@ -9,7 +9,6 @@ permissions:
   pull-requests: write
   issues: read
   security-events: write
-  id-token: write
 
 concurrency:
   group: outer-loop-${{ github.event.pull_request.number }}
@@ -180,24 +179,12 @@ jobs:
           fi
           git diff "origin/${{ github.base_ref }}...HEAD" -- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json' > pr.diff
 
-      - name: Mint GitHub Actions OIDC token for review service
-        id: oidc
-        env:
-          OIDC_AUDIENCE: ${{ vars.PRONATIVE_REVIEW_OIDC_AUDIENCE }}
-        run: |
-          AUD="${OIDC_AUDIENCE:-procodereview}"
-          RESP=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${AUD}")
-          TOKEN=$(printf '%s' "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
-          echo "::add-mask::${TOKEN}"
-          echo "token=${TOKEN}" >> "$GITHUB_OUTPUT"
-
       - name: Call ProCodeReview agent (Decision-1 critic-eval)
         id: critic
         env:
           PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
+          DEV_REVIEW_API_KEY: ${{ secrets.DEV_REVIEW_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           USER_ID: ${{ needs.provenance-and-size-gate.outputs.user_id }}
@@ -207,12 +194,12 @@ jobs:
           import json, os, subprocess, urllib.error, urllib.request
 
           base = (os.environ.get("PRONATIVE_REVIEW_URL") or "").strip().rstrip("/")
-          oidc = (os.environ.get("OIDC_TOKEN") or "").strip()
+          api_key = (os.environ.get("DEV_REVIEW_API_KEY") or "").strip()
           gh_token = (os.environ.get("GH_TOKEN") or "").strip()
           if not base:
               raise SystemExit("PRONATIVE_REVIEW_URL is required.")
-          if not oidc:
-              raise SystemExit("OIDC token is required to call the review service.")
+          if not api_key:
+              raise SystemExit("DEV_REVIEW_API_KEY secret is required.")
           if not gh_token:
               raise SystemExit("GITHUB_TOKEN is required for PR comments.")
 
@@ -248,7 +235,7 @@ jobs:
                   url,
                   data=json.dumps(payload).encode("utf-8"),
                   headers={
-                      "Authorization": f"Bearer {oidc}",
+                      "Authorization": f"Bearer {api_key}",
                       "Content-Type": "application/json",
                       "X-GitHub-Access-Token": gh_token,
                   },
