@@ -1,4 +1,4 @@
-using OuterLoop.Consumer.Sample;
+﻿using OuterLoop.Consumer.Sample;
 
 namespace OuterLoop.Consumer.Sample.Tests;
 
@@ -11,6 +11,7 @@ public class CartTests
         cart.Add("SKU-1");
         Assert.Equal(1, cart.Count);
         Assert.Equal(1, cart.ItemCount);
+        Assert.False(cart.IsEmpty);
     }
 
     [Fact]
@@ -35,5 +36,6 @@ public class CartTests
     {
         var cart = new Cart();
         Assert.Equal(0m, cart.Total(_ => 9m));
+        Assert.True(cart.IsEmpty);
     }
 }

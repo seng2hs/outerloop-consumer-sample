@@ -1,4 +1,4 @@
-namespace OuterLoop.Consumer.Sample;
+﻿namespace OuterLoop.Consumer.Sample;
 
 /// <summary>Tiny domain type so PRs have real code to review.</summary>
 public sealed class Cart
@@ -9,6 +9,9 @@ public sealed class Cart
 
     /// <summary>Number of line items in the cart.</summary>
     public int ItemCount => _items.Count;
+
+    /// <summary>True when the cart has no line items.</summary>
+    public bool IsEmpty => _items.Count == 0;
 
     public void Add(string? sku)
     {
