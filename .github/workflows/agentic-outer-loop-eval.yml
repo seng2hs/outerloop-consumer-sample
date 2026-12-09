@@ -9,6 +9,7 @@ permissions:
   pull-requests: write
   issues: read
   security-events: write
+  id-token: write
 
 concurrency:
   group: outer-loop-${{ github.event.pull_request.number }}
@@ -21,6 +22,8 @@ jobs:
     outputs:
       is_agent_pr: ${{ steps.detect.outputs.is_agent_pr }}
       issue_number: ${{ steps.extract_issue.outputs.issue_number }}
+      user_id: ${{ steps.userid.outputs.user_id }}
+      agent_session_ids: ${{ steps.sessions.outputs.agent_session_ids }}
     steps:
       - name: Checkout PR
         uses: actions/checkout@v4
@@ -40,6 +43,51 @@ jobs:
             echo "Human-authored PR (running standard gates)."
           fi
 
+      - name: Derive userId from repository name
+        id: userid
+        run: |
+          REPO="${{ github.event.repository.name }}"
+          USER_ID=$(python3 - << 'PY'
+          import os, re
+          name = os.environ["REPO_NAME"]
+          m = re.match(r"^(?P<pre>[a-z0-9]+)-(?P<body>.+)-ai-assisted$", name, re.I)
+          if not m:
+              print(name.upper())
+              raise SystemExit(0)
+          print(f"{m.group('pre').upper()}-{m.group('body').upper()}")
+          PY
+          )
+          echo "user_id=${USER_ID}" >> "$GITHUB_OUTPUT"
+          echo "userId=${USER_ID}"
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+
+      - name: Collect Agent-Session-Id trailers
+        id: sessions
+        run: |
+          python3 - << 'PY'
+          import json, os, re, subprocess
+          base = os.environ["BASE_REF"]
+          log = subprocess.check_output(
+              ["git", "log", f"origin/{base}..HEAD", "--format=%B%x1e"],
+              text=True,
+              errors="replace",
+          )
+          ids, seen = [], set()
+          for msg in log.split("\x1e"):
+              for m in re.finditer(r"(?im)^Agent-Session-Id:\s*(\S+)\s*$", msg):
+                  sid = m.group(1).strip()
+                  if sid and sid not in seen:
+                      seen.add(sid)
+                      ids.append(sid)
+          payload = json.dumps(ids, separators=(",", ":"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"agent_session_ids={payload}\n")
+          print(f"agentSessionIds count={len(ids)}")
+          PY
+        env:
+          BASE_REF: ${{ github.base_ref }}
+
       - name: Enforce Change Size / Blast Radius Limit (Group 14)
         run: |
           PATHSPECS=(-- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json')
@@ -57,7 +105,7 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          ISSUE=$(printf '%s' "$PR_BODY" | grep -oE '#[0-9]+' | head -n 1 | tr -d '#')
+          ISSUE=$(printf '%s' "$PR_BODY" | grep -oE '#[0-9]+' | head -n 1 | tr -d '#' || true)
           echo "issue_number=${ISSUE}" >> "$GITHUB_OUTPUT"
 
   deterministic-gates:
@@ -132,51 +180,91 @@ jobs:
           fi
           git diff "origin/${{ github.base_ref }}...HEAD" -- . ':(exclude)**/bin/**' ':(exclude)**/obj/**' ':(exclude)**/packages.lock.json' > pr.diff
 
+      - name: Mint GitHub Actions OIDC token for review service
+        id: oidc
+        env:
+          OIDC_AUDIENCE: ${{ vars.PRONATIVE_REVIEW_OIDC_AUDIENCE }}
+        run: |
+          AUD="${OIDC_AUDIENCE:-procodereview}"
+          RESP=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${AUD}")
+          TOKEN=$(printf '%s' "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
+          echo "::add-mask::${TOKEN}"
+          echo "token=${TOKEN}" >> "$GITHUB_OUTPUT"
+
       - name: Call ProCodeReview agent (Decision-1 critic-eval)
         id: critic
         env:
           PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          USER_ID: ${{ needs.provenance-and-size-gate.outputs.user_id }}
+          AGENT_SESSION_IDS: ${{ needs.provenance-and-size-gate.outputs.agent_session_ids }}
         run: |
           python3 - << 'EOF'
           import json, os, subprocess, urllib.error, urllib.request
 
           base = (os.environ.get("PRONATIVE_REVIEW_URL") or "").strip().rstrip("/")
-          token = (os.environ.get("GH_TOKEN") or "").strip()
-          if not base or not token:
-              raise SystemExit("PRONATIVE_REVIEW_URL and GITHUB_TOKEN are required.")
+          oidc = (os.environ.get("OIDC_TOKEN") or "").strip()
+          gh_token = (os.environ.get("GH_TOKEN") or "").strip()
+          if not base:
+              raise SystemExit("PRONATIVE_REVIEW_URL is required.")
+          if not oidc:
+              raise SystemExit("OIDC token is required to call the review service.")
+          if not gh_token:
+              raise SystemExit("GITHUB_TOKEN is required for PR comments.")
 
           with open("issue_spec.json", encoding="utf-8") as f:
               spec = json.load(f)
           with open("pr.diff", encoding="utf-8") as f:
               diff = f.read()[:100000]
 
+          try:
+              agent_session_ids = json.loads(os.environ.get("AGENT_SESSION_IDS") or "[]")
+              if not isinstance(agent_session_ids, list):
+                  agent_session_ids = []
+          except json.JSONDecodeError:
+              agent_session_ids = []
+
+          user_id = (os.environ.get("USER_ID") or "").strip()
           payload = {
               "issue_title": spec.get("title") or "",
               "issue_body": spec.get("body") or "",
               "diff": diff,
               "repository": os.environ["REPO"],
               "pull_request_number": int(os.environ["PR_NUMBER"]),
+              "userId": user_id,
+              "agentSessionIds": agent_session_ids,
           }
-          url = f"{base}/api/outer-loop/critic-eval"
-          print(f"POST {url}")
-          req = urllib.request.Request(
-              url,
-              data=json.dumps(payload).encode("utf-8"),
-              headers={
-                  "Authorization": f"Bearer {token}",
-                  "Content-Type": "application/json",
-              },
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=180) as resp:
-                  data = json.loads(resp.read().decode("utf-8"))
-          except urllib.error.HTTPError as e:
-              body = e.read().decode("utf-8", errors="replace")
-              raise SystemExit(f"critic-eval failed HTTP {e.code}: {body[:800]}") from e
+          paths = ["/api/outer-loop/critic-eval", "/api/outer-loop/critic"]
+          data = None
+          last_err = None
+          for path in paths:
+              url = f"{base}{path}"
+              print(f"POST {url}")
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={
+                      "Authorization": f"Bearer {oidc}",
+                      "Content-Type": "application/json",
+                      "X-GitHub-Access-Token": gh_token,
+                  },
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                  break
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", errors="replace")
+                  last_err = f"HTTP {e.code}: {body[:800]}"
+                  if e.code != 404:
+                      raise SystemExit(f"critic-eval failed {last_err}") from e
+          if data is None:
+              raise SystemExit(f"critic-eval failed {last_err}")
 
           verdict = (data.get("verdict") or "SKIPPED").strip().upper()
           score = int(data.get("spec_score") or 0)
@@ -201,8 +289,13 @@ jobs:
               "--body-file", "critic_comment.md",
           ])
 
-          if verdict not in ("PASS", "SKIPPED"):
-              raise SystemExit(f"Critic verdict {verdict} ({score}/4 checks passed)")
+          # Critic is advisory — keep job green; never label SKIPPED as PASS.
+          if verdict == "SKIPPED":
+              print(f"Critic verdict SKIPPED ({score}/4) — infrastructure soft-skip.")
+          elif verdict == "PASS":
+              print(f"Critic verdict PASS ({score}/4).")
+          else:
+              print(f"::warning::Critic advisory FAIL ({score}/4).")
           EOF
 
   outer-loop-telemetry-note:

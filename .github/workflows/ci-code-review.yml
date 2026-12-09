@@ -10,6 +10,7 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+  id-token: write
 
 jobs:
   trigger-review:
@@ -17,24 +18,86 @@ jobs:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Collect identity
+        id: identity
+        run: |
+          python3 - << 'PY'
+          import json, os, re, subprocess
+          name = os.environ["REPO_NAME"]
+          m = re.match(r"^(?P<pre>[a-z0-9]+)-(?P<body>.+)-ai-assisted$", name, re.I)
+          if m:
+              user_id = f"{m.group('pre').upper()}-{m.group('body').upper()}"
+          else:
+              user_id = name.upper()
+          base = os.environ["BASE_REF"]
+          log = subprocess.check_output(
+              ["git", "log", f"origin/{base}..HEAD", "--format=%B%x1e"],
+              text=True,
+              errors="replace",
+          )
+          ids, seen = [], set()
+          for msg in log.split("\x1e"):
+              for m in re.finditer(r"(?im)^Agent-Session-Id:\s*(\S+)\s*$", msg):
+                  sid = m.group(1).strip()
+                  if sid and sid not in seen:
+                      seen.add(sid)
+                      ids.append(sid)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"user_id={user_id}\n")
+              out.write(f"agent_session_ids={json.dumps(ids, separators=(',',':'))}\n")
+          PY
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+          BASE_REF: ${{ github.base_ref }}
+
+      - name: Mint GitHub Actions OIDC token for review service
+        id: oidc
+        env:
+          OIDC_AUDIENCE: ${{ vars.PRONATIVE_REVIEW_OIDC_AUDIENCE }}
+        run: |
+          AUD="${OIDC_AUDIENCE:-procodereview}"
+          RESP=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${AUD}")
+          TOKEN=$(printf '%s' "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
+          echo "::add-mask::${TOKEN}"
+          echo "token=${TOKEN}" >> "$GITHUB_OUTPUT"
+
       - name: Call ProCodeReview agent
         env:
           PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
+          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USER_ID: ${{ steps.identity.outputs.user_id }}
+          AGENT_SESSION_IDS: ${{ steps.identity.outputs.agent_session_ids }}
         run: |
           set -euo pipefail
           BODY=$(jq -n \
             --arg repo "${{ github.repository }}" \
             --argjson pr "${{ github.event.pull_request.number }}" \
             --arg sha "${{ github.event.pull_request.head.sha }}" \
-            '{repository:$repo, pull_request_number:$pr, commit_sha:$sha, enable_critic:false}')
-          URL="${PRONATIVE_REVIEW_URL%/}/api/code-review/review/github"
-          echo "POST ${URL}"
-          HTTP=$(curl -sS -o review-response.json -w "%{http_code}" -X POST "$URL" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Content-Type: application/json" \
-            -d "$BODY" || true)
-          echo "HTTP ${HTTP}"
+            --arg userId "${USER_ID}" \
+            --argjson agentSessionIds "${AGENT_SESSION_IDS:-[]}" \
+            '{repository:$repo, pull_request_number:$pr, commit_sha:$sha, enable_critic:false, userId:$userId, agentSessionIds:$agentSessionIds}')
+          BASE="${PRONATIVE_REVIEW_URL%/}"
+          HTTP="000"
+          for PATH_SUFFIX in /api/code-review/review/github /api/code-review/review; do
+            URL="${BASE}${PATH_SUFFIX}"
+            echo "POST ${URL}"
+            HTTP=$(curl -sS -o review-response.json -w "%{http_code}" -X POST "$URL" \
+              -H "Authorization: Bearer ${OIDC_TOKEN}" \
+              -H "X-GitHub-Access-Token: ${GH_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$BODY" || true)
+            echo "HTTP ${HTTP}"
+            if [ "$HTTP" != "404" ]; then
+              break
+            fi
+          done
           cat review-response.json || true
           echo
           if [ "$HTTP" = "401" ] || [ "$HTTP" = "404" ]; then
