@@ -10,6 +10,9 @@ public sealed class Cart
     /// <summary>Number of line items in the cart.</summary>
     public int ItemCount => _items.Count;
 
+    /// <summary>True when the cart has no line items.</summary>
+    public bool IsEmpty => _items.Count == 0;
+
     public void Add(string? sku)
     {
         if (string.IsNullOrWhiteSpace(sku))
