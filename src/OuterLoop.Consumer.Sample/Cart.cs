@@ -10,6 +10,9 @@ public sealed class Cart
     /// <summary>Number of line items in the cart.</summary>
     public int ItemCount => _items.Count;
 
+    /// <summary>Number of unique SKUs currently in the cart.</summary>
+    public int DistinctItemCount => _items.Distinct(StringComparer.Ordinal).Count();
+
     public void Add(string? sku)
     {
         if (string.IsNullOrWhiteSpace(sku))

@@ -35,5 +35,17 @@ public class CartTests
     {
         var cart = new Cart();
         Assert.Equal(0m, cart.Total(_ => 9m));
+        Assert.Equal(0, cart.DistinctItemCount);
+    }
+
+    [Fact]
+    public void DistinctItemCount_CountsUniqueSkusOnce()
+    {
+        var cart = new Cart();
+        cart.Add("SKU-1");
+        cart.Add("SKU-1");
+        cart.Add("SKU-2");
+        Assert.Equal(3, cart.ItemCount);
+        Assert.Equal(2, cart.DistinctItemCount);
     }
 }
