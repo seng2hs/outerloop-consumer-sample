@@ -138,7 +138,7 @@ Suggestion). Same PR, different jobs.
 
 | | |
 | --- | --- |
-| **How** | Temporarily set Actions variable `PRONATIVE_REVIEW_URL` to an invalid URL, or stop the Dev agent; re-run Job 3 |
+| **How** | Temporarily set Actions variable `PRONATIVE_REVIEW_URL` to an invalid URL, or stop the PG2 agent; re-run Job 3 |
 | **Expect** | Critic-eval skipped → Job 3 still green; Job 2 remains the hard bar |
 | **Teaching** | Soft-skip is infra tolerance, not a free pass on quality |
 | **What the comment means** | "The AI service could not be reached, so critic-eval was skipped. Deterministic gates still apply — fix those before relying on Decision-1." |

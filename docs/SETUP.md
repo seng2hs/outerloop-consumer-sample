@@ -14,14 +14,20 @@ Consumers **never** get Foundry, LLM gateway, or Langfuse/OTEL keys.
 
 ## Repo settings (once)
 
-1. Optional Actions **variable**:
-   - `PRONATIVE_REVIEW_URL` — PG2 training `https://pg2-api.procodereview.pronative.live` (Dev: `https://dev-api.procodereview.pronative.ai`)
+1. **Required** Actions **variable** on this sample and on every learner repo:
+   - `PRONATIVE_REVIEW_URL` = `https://pg2-api.procodereview.pronative.live`
+   - Dev-only product testing may use `https://dev-api.procodereview.pronative.ai` instead
 2. Optional org-only: `GITLEAKS_LICENSE` if required
 3. **Do not** add: `AZURE_FOUNDRY_*`, `ANTHROPIC_API_KEY`, `OTEL_*`, gateway keys
+4. **Do not** use `https://pg2-api.procodereview.pronative.ai` (no public DNS)
+
+```bash
+gh variable set PRONATIVE_REVIEW_URL --body "https://pg2-api.procodereview.pronative.live"
+```
 
 ## How to test
 
-1. Ensure Dev agent is healthy:  
+1. Ensure the PG2 agent is healthy:  
    `curl https://pg2-api.procodereview.pronative.live/health`
 2. Create a GitHub issue with acceptance criteria
 3. Branch → small change → open PR with `Closes #N` in the body
