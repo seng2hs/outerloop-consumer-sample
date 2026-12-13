@@ -3,7 +3,12 @@
 **.NET 10** sample that exercises Outer Loop gates and the **ProCodeReview** product agent.  
 This repo does **not** hold gateway / Foundry / OTEL secrets.
 
-Agent service: `procodereview-ag` → `https://dev-api.procodereview.pronative.ai`
+Agent service: `procodereview-ag`
+
+| Environment | Base URL |
+| --- | --- |
+| Dev | `https://dev-api.procodereview.pronative.ai` |
+| PG2 (training) | `https://pg2-api.procodereview.pronative.live` |
 
 ## Local
 
