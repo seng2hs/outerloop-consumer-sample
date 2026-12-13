@@ -142,7 +142,7 @@ Suggestion). Same PR, different jobs.
 | **Expect** | Critic-eval skipped → Job 3 still green; Job 2 remains the hard bar |
 | **Teaching** | Soft-skip is infra tolerance, not a free pass on quality |
 | **What the comment means** | "The AI service could not be reached, so critic-eval was skipped. Deterministic gates still apply — fix those before relying on Decision-1." |
-| **Reset** | Restore `PRONATIVE_REVIEW_URL` to `https://dev-api.procodereview.pronative.ai` |
+| **Reset** | Restore `PRONATIVE_REVIEW_URL` to `https://pg2-api.procodereview.pronative.live` (Dev: `https://dev-api.procodereview.pronative.ai`) |
 
 ## Instructor recommendations
 
