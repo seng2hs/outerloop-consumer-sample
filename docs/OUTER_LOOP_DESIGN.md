@@ -253,6 +253,7 @@ flowchart TB
 | Critic (full review) | `DeepSeek-V4-Pro` (backup `DeepSeek-V3`) |
 | Gateway base (dev) | `https://dev-gateway.pronative.ai/llm/v1` |
 | Agent API (dev) | `https://dev-api.procodereview.pronative.ai` |
+| Agent API (PG2 / training) | `https://pg2-api.procodereview.pronative.live` |
 
 Gateway / Foundry / KV secrets stay **only** on the agent service.
 

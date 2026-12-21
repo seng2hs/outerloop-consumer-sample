@@ -56,7 +56,7 @@ jobs:
 
       - name: Call ProCodeReview agent
         env:
-          PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
+          PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://pg2-api.procodereview.pronative.live' }}
           DEV_REVIEW_API_KEY: ${{ secrets.DEV_REVIEW_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           USER_ID: ${{ steps.identity.outputs.user_id }}
