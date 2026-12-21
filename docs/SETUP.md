@@ -14,21 +14,21 @@ Consumers **never** get Foundry, LLM gateway, or Langfuse/OTEL keys.
 
 ## Repo settings (once)
 
-1. **Required** Actions **variable** on this sample and on every learner repo:
-   - `PRONATIVE_REVIEW_URL` = `https://pg2-api.procodereview.pronative.live`
-   - Dev-only product testing may use `https://dev-api.procodereview.pronative.ai` instead
-2. Optional org-only: `GITLEAKS_LICENSE` if required
-3. **Do not** add: `AZURE_FOUNDRY_*`, `ANTHROPIC_API_KEY`, `OTEL_*`, gateway keys
-4. **Do not** use `https://pg2-api.procodereview.pronative.ai` (no public DNS)
+1. **Required** Actions **variable** on this sample:
+   - `PRONATIVE_REVIEW_URL` = `https://dev-api.procodereview.pronative.ai`
+   - PG2 (`https://pg2-api.procodereview.pronative.live`) is reserved for cohort repos once its gateway auth is confirmed
+2. **Required** secret `DEV_REVIEW_API_KEY` — must match the Dev agent's caller key
+3. Optional org-only: `GITLEAKS_LICENSE` if required
+4. **Do not** add: `AZURE_FOUNDRY_*`, `ANTHROPIC_API_KEY`, `OTEL_*`, gateway keys
 
 ```bash
-gh variable set PRONATIVE_REVIEW_URL --body "https://pg2-api.procodereview.pronative.live"
+gh variable set PRONATIVE_REVIEW_URL --body "https://dev-api.procodereview.pronative.ai"
 ```
 
 ## How to test
 
-1. Ensure the PG2 agent is healthy:  
-   `curl https://pg2-api.procodereview.pronative.live/health`
+1. Ensure the Dev agent is healthy:  
+   `curl https://dev-api.procodereview.pronative.ai/health`
 2. Create a GitHub issue with acceptance criteria
 3. Branch → small change → open PR with `Closes #N` in the body
 4. Watch:

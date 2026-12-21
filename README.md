@@ -24,7 +24,7 @@ make check
 | `ci-code-review.yml` | **agent** `POST /api/code-review/review/github` |
 | `codeql.yml` | `Analyze (csharp)` |
 
-Learner / training repos must set Actions variable `PRONATIVE_REVIEW_URL` to `https://pg2-api.procodereview.pronative.live`.  
+This sample sets Actions variable `PRONATIVE_REVIEW_URL` to the Dev agent `https://dev-api.procodereview.pronative.ai`.  
 Langfuse/OTEL runs **inside** `procodereview-ag`, not in this repo.
 
 See [docs/SETUP.md](docs/SETUP.md).
