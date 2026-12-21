@@ -31,6 +31,15 @@ public class CartTests
     }
 
     [Fact]
+    public void IsEmpty_TrueForNewCart_FalseAfterAdd()
+    {
+        var cart = new Cart();
+        Assert.True(cart.IsEmpty);
+        cart.Add("SKU-1");
+        Assert.False(cart.IsEmpty);
+    }
+
+    [Fact]
     public void EmptyCart_ReturnsZero()
     {
         var cart = new Cart();
