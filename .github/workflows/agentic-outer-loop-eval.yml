@@ -182,7 +182,7 @@ jobs:
       - name: Call ProCodeReview agent (Decision-1 critic-eval)
         id: critic
         env:
-          PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://pg2-api.procodereview.pronative.live' }}
+          PRONATIVE_REVIEW_URL: ${{ vars.PRONATIVE_REVIEW_URL || 'https://dev-api.procodereview.pronative.ai' }}
           DEV_REVIEW_API_KEY: ${{ secrets.DEV_REVIEW_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
