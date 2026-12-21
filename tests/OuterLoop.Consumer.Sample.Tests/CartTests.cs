@@ -31,6 +31,15 @@ public class CartTests
     }
 
     [Fact]
+    public void DistinctItemCount_ReturnsSkuCount()
+    {
+        var cart = new Cart();
+        cart.Add("A");
+        cart.Add("B");
+        Assert.Equal(2, cart.DistinctItemCount);
+    }
+
+    [Fact]
     public void EmptyCart_ReturnsZero()
     {
         var cart = new Cart();
