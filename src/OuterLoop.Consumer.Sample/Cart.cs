@@ -1,6 +1,6 @@
 namespace OuterLoop.Consumer.Sample;
 
-/// <summary>Tiny domain type so PRs have real code to review.</summary>
+/// <summary>Tiny domain type so PRs have real code to review...</summary>
 public sealed class Cart
 {
     private readonly List<string> _items = [];
